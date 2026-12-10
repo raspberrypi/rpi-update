@@ -356,6 +356,7 @@ function download_bootloader_images {
 		if [[ "${BOOTLOADER_REV_IN}" != "master" ]]; then
 			echo "Non default bootloader revision specified (${BOOTLOADER_REV_IN}) deleting local bootloader binaries in ${fw_path}"
 			rm -f "${fw_path}/recovery.bin"
+			rm -f "${fw_path}/recovery.dat"
 			rm -f "${fw_path}"/pieeprom*.bin
 		fi
 		if [[ ! -f "${fw_path}/${latest_eeprom}" ]]; then
@@ -374,6 +375,21 @@ function download_bootloader_images {
 		if ! eval curl -fs ${CURL_OPTIONS} "${BOOTLOADER_REPO_CONTENT_URI}/${BOOTLOADER_REV}/firmware-${bcm_chip}/latest/recovery.bin" --output "${recovery_temp}"; then
 			echo " !!! Failed to download ${bcm_chip}/recovery.bin"
 			rm -rf "${recovery_temp}"
+			exit 1
+		fi
+		# Newer recovery.bin releases load their second stage from a matching
+		# recovery.dat. Older releases do not have this file.
+		recovery_dat_temp="$(mktemp)"
+		http_code=$(eval curl -s ${CURL_OPTIONS} "${BOOTLOADER_REPO_CONTENT_URI}/${BOOTLOADER_REV}/firmware-${bcm_chip}/latest/recovery.dat" --output "${recovery_dat_temp}" --write-out "%{http_code}")
+		if [[ "${http_code}" == "200" ]]; then
+			mv "${recovery_dat_temp}" "${fw_path}/recovery.dat"
+			chmod a+r "${fw_path}/recovery.dat"
+		elif [[ "${http_code}" == "404" ]]; then
+			# Remove a stale file from a previous release
+			rm -f "${recovery_dat_temp}" "${fw_path}/recovery.dat"
+		else
+			echo " !!! Failed to download ${bcm_chip}/recovery.dat"
+			rm -f "${recovery_temp}" "${recovery_dat_temp}"
 			exit 1
 		fi
 		mv "${recovery_temp}" "${fw_path}/recovery.bin"
